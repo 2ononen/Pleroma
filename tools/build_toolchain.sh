@@ -20,7 +20,9 @@ BR=ast-v3_2_5-release-v3
 J=$(nproc 2>/dev/null || echo 2)
 WORK=$(mktemp -d)
 cd "$WORK"
+echo "building in $WORK, installing to $PREFIX, $J jobs"
 for r in binutils gcc newlib; do git clone -q --depth 1 -b $BR https://github.com/andestech/$r nds-$r; done
+echo "sources: cloned"
 ln -s ../nds-newlib/newlib nds-gcc/newlib
 ln -s ../nds-newlib/libgloss nds-gcc/libgloss
 
@@ -29,6 +31,23 @@ CFLAGS="-O2 -fcommon -w" ../nds-binutils/configure --target=nds32le-elf --prefix
     --disable-werror --disable-nls --disable-gdb --disable-sim --disable-gprof > cfg.log
 make -j"$J" MAKEINFO=true > make.log
 make install MAKEINFO=true > inst.log
+test -x "$PREFIX/bin/nds32le-elf-as"
+echo "binutils: installed"
 cd ..
 
 export PATH="$PREFIX/bin:$PATH"
+mkdir b-gcc && cd b-gcc
+CFLAGS="-O2 -fcommon -fno-strict-aliasing -w" \
+CXXFLAGS="-O2 -std=gnu++98 -fpermissive -fno-lifetime-dse -fno-strict-aliasing -fno-delete-null-pointer-checks -w" \
+../nds-gcc/configure --target=nds32le-elf --prefix="$PREFIX" --with-arch=v3f --with-cpu=n10 --with-float=hard \
+    --with-nds32-lib=newlib --with-newlib --enable-languages=c --disable-nls --disable-shared --disable-threads \
+    --disable-libssp --disable-libquadmath --disable-libgomp --disable-libatomic --disable-libsanitizer \
+    --disable-multilib --disable-werror --enable-default-relax=no --enable-Os-default-ifc=no \
+    --enable-Os-default-ex9=no CFLAGS_FOR_TARGET="-O2 -g" > cfg.log
+make -j"$J" MAKEINFO=true > make.log
+make install MAKEINFO=true > inst.log
+cd /
+rm -rf "$WORK"
+"$PREFIX/bin/nds32le-elf-gcc" --version > /dev/null    # (fails the script if the compiler is not there)
+echo "gcc: installed"
+echo "toolchain in $PREFIX"

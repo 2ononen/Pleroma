@@ -19,6 +19,10 @@ The guitar still goes through the pedal's own effects. PLEROMA's sound is mixed 
 
 To rebuild it after changing the core, run `python3 -I tools/make_web.py`. It needs clang with the wasm32 target and wasm-ld (`apt install clang lld`).
 
+## The screen
+
+Each world draws its own generative particles, driven by the sound: AURORA's falling curtains of light, ABYSS's rising bubbles with a sonar ring for every glass note, CATHEDRAL's dust in shafts of light, TIDES' swells with foam and splashes, EMBERS' rising sparks, ORBIT's bodies on their ellipses with a comet for every bell, MONSOON's rain and ripples, ELYSIUM's pollen on a slow flow field. Every sparkle in the sound is an event on the screen. DENSITY sets how many particles are born, MOTION and TAPE how fast everything moves, and FREEZE stops the picture where it is. A soft glow along the horizon breathes with the drone. (`core/scene.c`; about 5 M instructions a second on the pedal, under 2 % of its CPU.)
+
 ## Controls
 
 | | |
@@ -128,7 +132,7 @@ If the pedal's log (`./pmmidi send F07D4CF7 3`) shows a high `load %`, or any `s
 ## Layout
 
 ```
-core/      the engine (engine.c), the worlds (worlds.c), controls and screens (app.c), drawing (gfx.c, Molecular's)
+core/      the engine (engine.c), the worlds (worlds.c), controls and screens (app.c), the particle scenes (scene.c), drawing (gfx.c, Molecular's)
 device/    the board: Molecular's HAL, ARM link, USB-MIDI, startup, linker script; main.c adapted
 tests/     host tests and renders
 web/       the WebAssembly glue (web.c) and the player page's template; docs/index.html is the built page

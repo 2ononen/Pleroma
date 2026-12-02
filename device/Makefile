@@ -10,7 +10,7 @@ ARCH := -mcmodel=medium -mcpu=d1088-spu -mext-dsp -mext-zol   # the v3f toolchai
 CFLAGS := -O2 -g3 -Wall $(ARCH) -fmessage-length=0 -fsingle-precision-constant -ffunction-sections -fdata-sections \
           -I$(SDK)/driver/driver/inc -I$(SDK)/driver/driver_api/inc -I$(SDK)/middleware/mv_utils/inc \
           -I. -I$(SDK)/startup -I../core -I../build -DHOST=1 -DFUNC_OS_EN=0 \
-          $(if $(PL_NPAD),-DPL_NPAD=$(PL_NPAD)) -DUSER_DEFINE_MCLK_112896M_DIV_VALUE=11289600 -DUSER_DEFINE_MCLK_12288M_DIV_VALUE=12288000 $(DIAG)
+          $(if $(PL_NPAD),-DPL_NPAD=$(PL_NPAD)) $(if $(PL_TAPE_MAX),-DPL_TAPE_MAX=$(PL_TAPE_MAX)) -DUSER_DEFINE_MCLK_112896M_DIV_VALUE=11289600 -DUSER_DEFINE_MCLK_12288M_DIV_VALUE=12288000 $(DIAG)
 LDFLAGS := -O2 -nostartfiles -static $(ARCH) -L$(SDK)/driver/driver -T app.ld -Wl,--gc-sections -mvh -Wl,-Map,$(OUT)/pleroma.map
 SRCS := main.c hal.c usbmidi.c armlink.c startup/init.c $(SDK)/startup/interrupt.c retarget_shim.c \
         $(SDK)/driver/driver_api/src/dac_interface.c \

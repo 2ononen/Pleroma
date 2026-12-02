@@ -1,1 +1,26 @@
 
+name: device firmware
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -y -q libgmp-dev libmpfr-dev libmpc-dev texinfo flex bison
+      - uses: actions/cache@v4
+        id: tc
+        with:
+          path: ~/nds32-toolchain
+          key: nds32-v3f-${{ hashFiles('tools/build_toolchain.sh') }}
+      - if: steps.tc.outputs.cache-hit != 'true'
+        run: sh tools/build_toolchain.sh ~/nds32-toolchain
+      - run: git clone -q --depth 1 https://github.com/leadercxn/bp1048_sdk_v0.1.12 ~/sdk
+      - run: |
+          export PATH=~/nds32-toolchain/bin:$PATH
+          make -C device SDK=$HOME/sdk/MVsB1_Base_SDK
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pleroma-firmware
+          path: build/device/pleroma.bin

@@ -14,19 +14,23 @@ jobs:
       - uses: actions/cache/restore@v4
         with:
           path: ~/nds32-toolchain
-          key: nds32-v3f-2-${{ hashFiles('tools/build_toolchain.sh') }}
+          key: nds32-v3f-3-${{ hashFiles('tools/build_toolchain.sh') }}
       - name: toolchain (built only if the cache has no working compiler)
         run: |
-          if ! "$HOME/nds32-toolchain/bin/nds32le-elf-gcc" --version >/dev/null 2>&1; then
+          set -eu
+          if "$HOME/nds32-toolchain/bin/nds32le-elf-gcc" --version >/dev/null 2>&1; then
+            echo "compiler from the cache"
+          else
             rm -rf "$HOME/nds32-toolchain"
-            sh tools/build_toolchain.sh "$HOME/nds32-toolchain"
+            sh -e tools/build_toolchain.sh "$HOME/nds32-toolchain"
           fi
-          "$HOME/nds32-toolchain/bin/nds32le-elf-gcc" --version | head -1
+          ls -l "$HOME/nds32-toolchain/bin/nds32le-elf-gcc"
+          "$HOME/nds32-toolchain/bin/nds32le-elf-gcc" --version
       - uses: actions/cache/save@v4   # only after a working compiler (the step above checks it)
         continue-on-error: true      # (already saved under this key: fine)
         with:
           path: ~/nds32-toolchain
-          key: nds32-v3f-2-${{ hashFiles('tools/build_toolchain.sh') }}
+          key: nds32-v3f-3-${{ hashFiles('tools/build_toolchain.sh') }}
       - run: git clone -q --depth 1 https://github.com/leadercxn/bp1048_sdk_v0.1.12 "$HOME/sdk"
       - name: firmware
         run: |

@@ -13,7 +13,9 @@
  * A slow "weather" walks brightness, density and the drone/cloud balance every half minute or so; MUTATE draws a new
  * one and a new transposition. Changing world morphs every number over ~5 s; the drone glides to the new root.
  *
- * Memory (static, .bss): echoes 57 KB, reverb 37 KB, plucks 12 KB, chorus 8 KB, shimmer 8 KB: ~122 KB. */
+ * Then TAPE (pl_block, below): the whole result read faster or slower, as from a tape machine.
+ *
+ * Memory (static, .bss): echoes 57 KB, reverb 37 KB, plucks 12 KB, chorus 8 KB, shimmer 8 KB, tape 2 KB: ~124 KB. */
 
 /* ------------------------------------------------------------- primitives --- */
 float pl_sine[PL_SINE_N + 1];
@@ -644,7 +646,7 @@ static void control_block(void)
 }
 
 /* ----------------------------------------------------------------- block --- */
-void pl_block(int16_t *lr)
+static void render(float *out_l, float *out_r)
 {
     const params_t *p = &E.p;
     float det, mdrone, mpad, mspark, mtex, mout = 0.0f, fb, dlen_t;
@@ -761,8 +763,8 @@ void pl_block(int16_t *lr)
         ol = pl_soft(dc_tick(&E.dc_l, ol * E.vol) * 0.9f);
         or_ = pl_soft(dc_tick(&E.dc_r, or_ * E.vol) * 0.9f);
         mout += pl_abs(ol) + pl_abs(or_);
-        lr[2 * n] = (int16_t)(ol * 16000.0f);        /* peaks at -6 dBFS: the hal adds no gain */
-        lr[2 * n + 1] = (int16_t)(or_ * 16000.0f);
+        out_l[n] = ol;
+        out_r[n] = or_;
     }
     {
         const float k = 0.02f, s = 1.0f / (2.0f * PL_CTL);
@@ -775,6 +777,61 @@ void pl_block(int16_t *lr)
         pl_meter.resting = (uint8_t)E.resting;
     }
 }
+
+/* ------------------------------------------------------------------ tape --- */
+/* TAPE: the whole world played back faster or slower, as from a tape machine: pitch, echoes, reverb and time all
+ * together. The engine renders blocks into a short line at its own rate; the output reads it at TAPE's rate
+ * (Hermite, 4 points), gliding to a new speed over ~0.25 s, as a reel would. At +7 semitones the engine renders
+ * 1.5 blocks a block: the CPU's ceiling (the reason for the range). */
+#define TAPE_N 256
+static float tape_l[TAPE_N], tape_r[TAPE_N];
+static struct { uint32_t w, rd; float frac, rate, st; } T;
+
+static void tape_fill(void)
+{
+    float bl[PL_CTL], br[PL_CTL];
+    uint32_t i;
+    render(bl, br);
+    for (i = 0; i < PL_CTL; i++, T.w++) {
+        tape_l[T.w & (TAPE_N - 1)] = bl[i];
+        tape_r[T.w & (TAPE_N - 1)] = br[i];
+    }
+}
+
+AINL float herm(const float *b, uint32_t i, float t)
+{
+    float xm = b[(i - 1) & (TAPE_N - 1)], x0 = b[i & (TAPE_N - 1)], x1 = b[(i + 1) & (TAPE_N - 1)],
+          x2 = b[(i + 2) & (TAPE_N - 1)];
+    float c1 = 0.5f * (x1 - xm), c2 = xm - 2.5f * x0 + 2.0f * x1 - 0.5f * x2, c3 = 0.5f * (x2 - xm) + 1.5f * (x0 - x1);
+    return ((c3 * t + c2) * t + c1) * t + x0;
+}
+
+void pl_block(int16_t *lr)
+{
+    const float want = pl_exp2(T.st * (1.0f / 12.0f));
+    uint32_t n;
+    for (n = 0; n < PL_CTL; n++) {
+        float l, r;
+        while ((int32_t)(T.w - T.rd) < 3)           /* the frames this read needs (wraps after 27 h: fine) */
+            tape_fill();
+        l = herm(tape_l, T.rd, T.frac);
+        r = herm(tape_r, T.rd, T.frac);
+        lr[2 * n] = (int16_t)(pl_clamp(l, -1.0f, 1.0f) * 16000.0f);   /* peaks at -6 dBFS: the hal adds no gain */
+        lr[2 * n + 1] = (int16_t)(pl_clamp(r, -1.0f, 1.0f) * 16000.0f);
+        T.rate += (want - T.rate) * 0.00009f;          /* ~0.25 s of inertia */
+        T.frac += T.rate;
+        while (T.frac >= 1.0f) {
+            T.frac -= 1.0f;
+            T.rd++;
+        }
+    }
+}
+
+#ifndef PL_TAPE_MAX
+#define PL_TAPE_MAX 7                                /* semitones up: make PL_TAPE_MAX=5 if the pedal's log shows late */
+#endif
+void pl_set_tape(float semitones) { T.st = pl_clamp(semitones, -12.0f, (float)PL_TAPE_MAX); }
+float pl_tape(void) { return T.st; }
 
 /* ------------------------------------------------------------------- api --- */
 void pl_init(uint32_t seed)
@@ -836,6 +893,11 @@ void pl_init(uint32_t seed)
     E.mot_mul = 1.0f;
     scene_new(0);
     E.chord_timer = 1;
+    memset(&T, 0, sizeof T);
+    memset(tape_l, 0, sizeof tape_l);
+    memset(tape_r, 0, sizeof tape_r);
+    T.rate = 1.0f;
+    T.rd = 1u;                                       /* one frame of history behind the first read */
 }
 
 void pl_set_world(int w)

@@ -4,8 +4,10 @@
  *
  *   powering on       holding the encoder powers the chip and boots us: POWER ON?  NO / YES (NO first);
  *                     turn: choose; press: do it. NO, or nothing for 10 s: the power is cut again
- *   playing           encoder turn: the page's value (VOLUME, DENSITY, TONE, SPACE, MOTION)
- *                     encoder press: the next page          encoder held 0.8 s: POWER OFF?
+ *   playing           encoder turn: TAPE, the speed of the whole world (-12 .. +7 semitones; slow turns 1/4, fast
+ *                     turns whole semitones)
+ *                     encoder held + turn: the page's value (VOLUME, DENSITY, TONE, SPACE, MOTION)
+ *                     encoder press: the next page          encoder held 0.8 s, unturned: POWER OFF?
  *                     left button: the previous world       held 0.8 s: FREEZE on / off
  *                     right button: the next world          held 0.8 s: MUTATE (new weather, new key)
  *                     (the side buttons act at their release, or at 0.8 s held; both held: neither, as both held
@@ -33,7 +35,8 @@ static struct {
     int side_down[2], side_fired[2];
     uint32_t side_at[2];
     pl_rng_t r;
-    uint32_t sparks_seen, last_draw;
+    uint32_t sparks_seen, last_draw, last_turn;
+    char tape_text[16];
     float drift;
     struct { float x, y, life; } part[NPART];
 } app;
@@ -42,6 +45,28 @@ static void app_overlay(const char *text, uint32_t now)
 {
     app.ov_text = text;
     app.ov_until = now + APP_OVERLAY_MS;
+}
+
+static void tape_str(char *s, float st)       /* "TAPE +2.25" / "TAPE -12" / "TAPE 0" */
+{
+    int32_t q = (int32_t)(pl_abs(st) * 4.0f + 0.5f), w = q / 4, f = q % 4, n = 0;
+    const char *p = "TAPE ";
+    while (*p) s[n++] = *p++;
+    if (q) s[n++] = st > 0.0f ? '+' : '-';
+    if (w >= 10) s[n++] = (char)('0' + w / 10);
+    s[n++] = (char)('0' + w % 10);
+    if (f) {
+        s[n++] = '.';
+        s[n++] = f == 2 ? '5' : f == 1 ? '2' : '7';
+        if (f != 2) s[n++] = '5';
+    }
+    s[n] = 0;
+}
+static void app_tape_overlay(uint32_t now)
+{
+    tape_str(app.tape_text, pl_tape());
+    app.ov_text = app.tape_text;
+    app.ov_until = now + 900u;
 }
 
 static void app_ask_power_on(uint32_t now)
@@ -118,7 +143,20 @@ static void app_turn(int32_t d, uint32_t now)
         app.yes = d > 0;
         break;
     case SC_MAIN:
-        pl_set_macro(app.page, pl_macro(app.page) + 0.02f * (float)d);
+        if (app.down) {                              /* held: the page; and the press neither pages nor powers off */
+            pl_set_macro(app.page, pl_macro(app.page) + 0.02f * (float)d);
+            app.held_fired = 1;
+        } else {                                     /* TAPE: quarter semitones, whole ones when turned fast */
+            float st = pl_tape(), step = now - app.last_turn < 60u ? 1.0f : 0.25f;
+            float t = st + step * (float)d;
+            if ((st > 0.0f && t < 0.0f) || (st < 0.0f && t > 0.0f))
+                t = 0.0f;                            /* (a stop at normal speed on the way through) */
+            if (step == 1.0f)
+                t = (float)pl_floor(t + 0.5f);       /* fast turns land on whole semitones */
+            pl_set_tape(t);
+            app.last_turn = now;
+            app_tape_overlay(now);
+        }
         break;
     default:
         break;
@@ -255,7 +293,7 @@ static void draw_main(uint32_t now)
     sc = gfx_fit(name, SCR_W - 8, 3);
     gfx_text_c(SCR_W / 2, 6, name, sc, acc);
     {
-        static char line[16];
+        static char line[40];
         int n = 0, tr = pl_meter.transpose;
         if (tr) {
             line[n++] = tr > 0 ? '+' : '-';
@@ -267,9 +305,16 @@ static void draw_main(uint32_t now)
             while (*f) line[n++] = *f++;
         }
         if (pl_meter.resting) {
-            const char *f = "REST";
+            const char *f = "REST ";
             while (*f) line[n++] = *f++;
         }
+        if (pl_tape() != 0.0f) {
+            char t[16];
+            const char *f = t;
+            tape_str(t, pl_tape());
+            while (*f) line[n++] = *f++;
+        }
+        while (n && line[n - 1] == ' ') n--;
         line[n] = 0;
         if (n)
             gfx_text_c(SCR_W / 2, 32, line, 1, pl_frozen() ? C_WHITE : C_GREY);

@@ -105,6 +105,8 @@ void pl_mutate(void);                /* a new scene and transposition in the sam
 void pl_freeze(int on);
 int pl_frozen(void);
 void pl_mute(int on);                /* fade to silence (power off) / back */
+void pl_set_tape(float semitones);   /* TAPE speed: -12 (half) .. +7 (1.5x); glides there */
+float pl_tape(void);
 int pl_silent(void);                 /* faded out for good */
 
 /* for the screen: smoothed layer levels 0 .. ~1, and the last few sparkle events */

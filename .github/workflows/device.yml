@@ -1,25 +1,38 @@
-
+# The pedal's firmware: builds the nds32 toolchain from Andes's public sources (cached after the first good run,
+# which takes ~10 min), fetches the MVsilicon SDK, and builds build/device/pleroma.bin. Download it from the run's
+# Artifacts, then install it with tools/install.html.
 name: device firmware
 on:
   push:
   workflow_dispatch:
 jobs:
   firmware:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04            # the system the toolchain build is verified on
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update -q && sudo apt-get install -y -q libgmp-dev libmpfr-dev libmpc-dev texinfo flex bison
-      - uses: actions/cache@v4
-        id: tc
+      - uses: actions/cache/restore@v4
         with:
           path: ~/nds32-toolchain
-          key: nds32-v3f-${{ hashFiles('tools/build_toolchain.sh') }}
-      - if: steps.tc.outputs.cache-hit != 'true'
-        run: sh tools/build_toolchain.sh ~/nds32-toolchain
-      - run: git clone -q --depth 1 https://github.com/leadercxn/bp1048_sdk_v0.1.12 ~/sdk
-      - run: |
-          export PATH=~/nds32-toolchain/bin:$PATH
-          make -C device SDK=$HOME/sdk/MVsB1_Base_SDK
+          key: nds32-v3f-2-${{ hashFiles('tools/build_toolchain.sh') }}
+      - name: toolchain (built only if the cache has no working compiler)
+        run: |
+          if ! "$HOME/nds32-toolchain/bin/nds32le-elf-gcc" --version >/dev/null 2>&1; then
+            rm -rf "$HOME/nds32-toolchain"
+            sh tools/build_toolchain.sh "$HOME/nds32-toolchain"
+          fi
+          "$HOME/nds32-toolchain/bin/nds32le-elf-gcc" --version | head -1
+      - uses: actions/cache/save@v4   # only after a working compiler (the step above checks it)
+        continue-on-error: true      # (already saved under this key: fine)
+        with:
+          path: ~/nds32-toolchain
+          key: nds32-v3f-2-${{ hashFiles('tools/build_toolchain.sh') }}
+      - run: git clone -q --depth 1 https://github.com/leadercxn/bp1048_sdk_v0.1.12 "$HOME/sdk"
+      - name: firmware
+        run: |
+          export PATH="$HOME/nds32-toolchain/bin:$PATH"
+          make -C device SDK="$HOME/sdk/MVsB1_Base_SDK"
+          python3 -c "import struct; d=open('build/device/pleroma.bin','rb').read(); assert struct.unpack_from('<I',d,0xC0)[0]==0xB0BEBDC9, 'no application header'; print('pleroma.bin', len(d), 'bytes, header OK')"
       - uses: actions/upload-artifact@v4
         with:
           name: pleroma-firmware

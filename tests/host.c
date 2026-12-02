@@ -143,6 +143,27 @@ int main(int argc, char **argv)
         pl_freeze(0);
     }
 
+    /* ---- TAPE: the extremes, sweeps and jumps between them, bounded and without clicks ---- */
+    {
+        stat_t s = {0};
+        int k;
+        pl_init(808u);
+        pl_set_world(4);
+        pl_mute(0);
+        run(&s, SEC(10), 0);
+        for (k = 0; k < 12; k++) {
+            pl_set_tape(k & 1 ? 7.0f : -12.0f);
+            run(&s, SEC(3), 0);
+        }
+        for (k = 0; k <= 76; k++) {
+            pl_set_tape(-12.0f + 0.25f * (float)k);
+            run(&s, SEC(0.1), 0);
+        }
+        CHECK(isfinite(pl_meter.out) && s.peak < 16100 && s.jumps == 0, "tape: peak %d, jumps %ld", s.peak, s.jumps);
+        printf("tape        -12 .. +7 sweeps and jumps: peak %d, %.1f dB\n", s.peak, rms_db(&s));
+        pl_set_tape(0.0f);
+    }
+
     /* ---- the controls ---- */
     {
         uint32_t t = 1000;
@@ -160,8 +181,22 @@ int main(int argc, char **argv)
         CHECK(pl_meter.out > 0.001f, "YES: silent");
         app_press(t += 100); app_release(t += 100);
         CHECK(app.page == M_DENSITY, "press: page %d", app.page);
-        app_turn(-5, t);
-        CHECK(fabsf(pl_macro(M_DENSITY) - 0.4f) < 0.001f, "turn: density %f", (double)pl_macro(M_DENSITY));
+        app_turn(-5, t += 100);
+        CHECK(fabsf(pl_macro(M_DENSITY) - 0.5f) < 0.001f && pl_tape() == -1.25f, "turn: tape %f, density %f",
+              (double)pl_tape(), (double)pl_macro(M_DENSITY));
+        app_turn(1, t += 10);                         /* fast: whole semitones */
+        CHECK(pl_tape() == 0.0f, "fast turn: tape %f", (double)pl_tape());
+        app_turn(3, t += 10);
+        CHECK(pl_tape() == 3.0f, "fast turns: tape %f", (double)pl_tape());
+        app_turn(20, t += 10);
+        CHECK(pl_tape() == (float)PL_TAPE_MAX, "tape ceiling: %f", (double)pl_tape());
+        pl_set_tape(0.0f);
+        app_press(t += 1000);
+        app_turn(-5, t += 100);
+        app_tick(t += 900);                           /* held 1 s, but turned: no POWER OFF? */
+        app_release(t += 100);
+        CHECK(fabsf(pl_macro(M_DENSITY) - 0.4f) < 0.001f && app.screen == SC_MAIN && app.page == M_DENSITY,
+              "held + turn: density %f, screen %d, page %d", (double)pl_macro(M_DENSITY), app.screen, app.page);
         k = pl_world();
         app_right(t += 100); app_right_up(t += 100);
         CHECK(pl_world() == (k + 1) % PL_NWORLDS, "right: world");

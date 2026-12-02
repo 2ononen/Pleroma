@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-only
+     PLEROMA in the browser: the pedal's own C core (core/pleroma.c) compiled to WebAssembly, running in an
+     AudioWorklet. Built by tools/make_web.py; one file, works offline. -->
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>PLEROMA · Pocket Master</title>
+<style>
+:root{--bg:#07080b;--body:#17191f;--edge:#2a2d36;--txt:#d9d6cc;--dim:#7d808a;--acc:#9fe7c9}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.45 ui-monospace,Menlo,Consolas,monospace}
+body{min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:18px 12px 30px}
+h1{font-size:22px;letter-spacing:.45em;margin:4px 0 2px;color:var(--acc);font-weight:600;padding-left:.45em}
+.sub{color:var(--dim);font-size:12px;margin-bottom:16px;text-align:center}
+.pedal{position:relative;width:min(380px,100%);background:linear-gradient(160deg,#20232b,#121318);border:1px solid var(--edge);
+  border-radius:22px;padding:22px 20px 24px;box-shadow:0 20px 60px #000a,inset 0 1px 0 #ffffff10}
+.screenwrap{background:#000;border-radius:8px;padding:8px;border:1px solid #000;box-shadow:inset 0 0 0 1px #ffffff12}
+canvas{display:block;width:100%;aspect-ratio:160/128;image-rendering:pixelated;image-rendering:crisp-edges;border-radius:2px}
+.row{display:flex;align-items:center;justify-content:space-between;margin-top:22px;gap:14px}
+.knobcol{display:flex;flex-direction:column;align-items:center;gap:8px}
+.knob{width:96px;height:96px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#4a4e59,#1b1d23 70%);
+  border:1px solid #000;box-shadow:0 6px 14px #000c,inset 0 1px 0 #ffffff25;position:relative;touch-action:none;cursor:grab}
+.knob::after{content:"";position:absolute;left:50%;top:9px;width:4px;height:20px;margin-left:-2px;border-radius:2px;background:var(--acc);
+  transform-origin:2px 39px;transform:rotate(var(--a,0deg))}
+.lbl{font-size:10px;letter-spacing:.2em;color:var(--dim);text-align:center}
+.btn{user-select:none;-webkit-user-select:none;touch-action:none;border:1px solid #000;background:linear-gradient(#3a3d46,#22242b);
+  color:var(--txt);border-radius:12px;font:inherit;font-size:12px;letter-spacing:.15em;cursor:pointer;
+  box-shadow:0 4px 10px #000b,inset 0 1px 0 #ffffff22}
+.btn.on{background:linear-gradient(#2a2c33,#191a1f);box-shadow:inset 0 2px 6px #000c;color:var(--acc)}
+.push{width:96px;height:34px}
+.arrows{display:flex;gap:8px}.arrows .btn{width:44px;height:34px;font-size:16px;letter-spacing:0}
+.side{flex:1;height:64px;border-radius:50%/45%;font-size:11px;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:2px}
+.side small{font-size:9px;color:var(--dim);letter-spacing:.1em}
+.sides{display:flex;gap:18px;margin-top:22px}
+.overlay{position:absolute;inset:0;border-radius:22px;background:#07080bdd;display:flex;flex-direction:column;align-items:center;
+  justify-content:center;gap:12px;text-align:center;padding:24px}
+.overlay button{background:var(--acc);color:#07080b;border:0;border-radius:10px;padding:14px 26px;font:inherit;font-weight:700;letter-spacing:.2em;cursor:pointer}
+.overlay p{color:var(--dim);margin:0;font-size:12px;max-width:280px}
+.help{width:min(380px,100%);margin-top:20px;color:var(--dim);font-size:12px}
+.help b{color:var(--txt);font-weight:600}.help td{padding:2px 8px 2px 0;vertical-align:top}
+.help a{color:var(--acc)}
+</style></head><body>
+<h1>PLEROMA</h1>
+<div class="sub">generative ambient worlds · the Sonicake Pocket Master firmware, running in your browser</div>
+
+<div class="pedal">
+  <div class="screenwrap"><canvas id="scr" width="160" height="128"></canvas></div>
+  <div class="row">
+    <div class="knobcol"><div class="knob" id="knob"></div><div class="lbl">VALUE · drag</div></div>
+    <div class="knobcol">
+      <div class="arrows"><button class="btn" id="dn">◀</button><button class="btn" id="up">▶</button></div>
+      <button class="btn push" id="push">PUSH</button>
+      <div class="lbl">press: page · hold: off</div>
+    </div>
+  </div>
+  <div class="sides">
+    <button class="btn side" id="left">◀ WORLD<small>hold: FREEZE</small></button>
+    <button class="btn side" id="right">WORLD ▶<small>hold: MUTATE</small></button>
+  </div>
+  <div class="overlay" id="ov">
+    <button id="start">START</button>
+    <p id="ovtext">Tap to start the sound. Headphones recommended. On iPhone, switch silent mode off.</p>
+  </div>
+</div>
+
+<table class="help"><tr><td><b>VALUE</b></td><td>drag the knob (or the arrows, the mouse wheel, ↑ ↓): the page's value</td></tr>
+<tr><td><b>PUSH</b></td><td>next page: VOLUME · DENSITY · TONE · SPACE · MOTION. Hold 0.8 s: POWER OFF? (Enter)</td></tr>
+<tr><td><b>WORLD</b></td><td>previous / next of the 8 worlds (← →). Hold left: FREEZE. Hold right: MUTATE.</td></tr>
+<tr><td colspan="2" style="padding-top:8px">The same C code as the pedal's firmware, compiled to WebAssembly: what you hear here is what the pedal plays.
+GPL-3.0 · builds on <a href="https://github.com/nzimas/molecular">MOLECULAR</a> by Nuno Zimas. Unofficial; not by Sonicake.</td></tr></table>
+
+<script id="worklet" type="text/plain">
+class Pleroma extends AudioWorkletProcessor {
+  constructor(o) {
+    super();
+    const inst = new WebAssembly.Instance(new WebAssembly.Module(o.processorOptions.wasm), {});
+    this.e = inst.exports;
+    this.ratio = 44100 / sampleRate;  // engine frames per output frame
+    this.pos = 0; this.n = 0; this.fill = 0;
+    this.bufL = new Float32Array(66); this.bufR = new Float32Array(66);
+    this.lastL = 0; this.lastR = 0;
+    this.blocks = 0; this.off = false;
+    this.e.web_init(o.processorOptions.seed >>> 0, this.now());
+    this.port.onmessage = m => {
+      const d = m.data, t = this.now();
+      if (d.k === "key" && !this.off) this.e.web_key(d.key, d.down ? 1 : 0, t);
+      else if (d.k === "turn" && !this.off) this.e.web_turn(d.d, t);
+      else if (d.k === "on") { this.e.web_init((Math.random() * 4294967296) >>> 0, t); this.off = false; }
+    };
+  }
+  now() { return Math.floor(currentTime * 1000) >>> 0; }
+  block() {   // one engine block of 32 frames into bufL/R[1..32], [0] keeps the previous last frame
+    const e = this.e;
+    this.bufL[0] = this.lastL; this.bufR[0] = this.lastR;
+    if (this.off) { this.bufL.fill(0, 1, 33); this.bufR.fill(0, 1, 33); }
+    else {
+      e.web_block();
+      const v = new Int16Array(e.memory.buffer, e.web_buf(), 64);
+      for (let i = 0; i < 32; i++) { this.bufL[i + 1] = v[2 * i] / 32768; this.bufR[i + 1] = v[2 * i + 1] / 32768; }
+      if (e.web_tick(this.now())) { this.off = true; this.port.postMessage({ off: true }); }
+      if (++this.blocks % 55 === 0) {     // ~25 frames a second
+        e.web_draw(this.now());
+        const fb = new Uint16Array(e.memory.buffer, e.web_fb(), 160 * 128).slice();
+        this.port.postMessage({ fb }, [fb.buffer]);
+      }
+    }
+    this.lastL = this.bufL[32]; this.lastR = this.bufR[32];
+    this.n = 32;
+  }
+  process(_, outputs) {
+    const L = outputs[0][0], R = outputs[0][1] || outputs[0][0];
+    for (let i = 0; i < L.length; i++) {
+      while (this.pos >= this.n) { this.pos -= this.n; this.block(); }
+      const j = Math.floor(this.pos), f = this.pos - j;     // linear: exact when the rate is 44.1 kHz
+      L[i] = this.bufL[j] + (this.bufL[j + 1] - this.bufL[j]) * f;
+      R[i] = this.bufR[j] + (this.bufR[j + 1] - this.bufR[j]) * f;
+      this.pos += this.ratio;
+    }
+    return true;
+  }
+}
+registerProcessor("pleroma", Pleroma);
+</script>
+<script>
+"use strict";
+const WASM_B64 = "%%WASM%%";
+(() => {
+  const $ = id => document.getElementById(id);
+  const cv = $("scr"), cx = cv.getContext("2d"), img = cx.createImageData(160, 128);
+  let ctx = null, node = null, knobAngle = 0;
+  const send = m => node && node.port.postMessage(m);
+  // a calm splash before START
+  cx.fillStyle = "#000"; cx.fillRect(0, 0, 160, 128);
+  cx.fillStyle = "#9fe7c9"; cx.font = "bold 16px ui-monospace,monospace"; cx.textAlign = "center";
+  cx.fillText("PLEROMA", 80, 62); cx.fillStyle = "#555"; cx.font = "9px ui-monospace,monospace"; cx.fillText("8 worlds", 80, 80);
+
+  function draw(fb) {
+    const d = img.data;
+    for (let i = 0, p = 0; i < fb.length; i++, p += 4) {
+      const c = fb[i];
+      d[p] = ((c >> 11) & 31) * 255 / 31; d[p + 1] = ((c >> 5) & 63) * 255 / 63; d[p + 2] = (c & 31) * 255 / 31; d[p + 3] = 255;
+    }
+    cx.putImageData(img, 0, 0);
+  }
+  async function start() {
+    $("start").disabled = true;
+    try {
+      ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 44100, latencyHint: "playback" });
+      const url = URL.createObjectURL(new Blob([$("worklet").textContent], { type: "application/javascript" }));
+      await ctx.audioWorklet.addModule(url);
+      const bin = Uint8Array.from(atob(WASM_B64), c => c.charCodeAt(0));
+      node = new AudioWorkletNode(ctx, "pleroma", { numberOfOutputs: 1, outputChannelCount: [2],
+        processorOptions: { wasm: bin.buffer, seed: (Math.random() * 4294967296) >>> 0 } });
+      node.port.onmessage = m => {
+        if (m.data.fb) draw(m.data.fb);
+        if (m.data.off) { $("ovtext").textContent = "Powered off. Tap to power on again."; $("start").textContent = "POWER ON"; $("start").disabled = false; $("ov").hidden = false; }
+      };
+      node.connect(ctx.destination);
+      await ctx.resume();
+      $("ov").hidden = true;
+    } catch (err) {
+      $("ovtext").textContent = "Could not start audio: " + err.message + " (a current Chrome, Edge, Firefox or Safari is needed).";
+      $("start").disabled = false;
+    }
+  }
+  $("start").addEventListener("click", () => {
+    if (node) { send({ k: "on" }); ctx.resume(); $("ov").hidden = true; } else start();
+  });
+  document.addEventListener("visibilitychange", () => { if (ctx && !document.hidden) ctx.resume(); });
+
+  // buttons: down / up as on the pedal, so holds work by time
+  function hold(el, key) {
+    const down = e => { e.preventDefault(); if (el.classList.contains("on")) return; el.classList.add("on"); send({ k: "key", key, down: true }); };
+    const up = e => { if (!el.classList.contains("on")) return; el.classList.remove("on"); send({ k: "key", key, down: false }); };
+    el.addEventListener("pointerdown", down); el.addEventListener("pointerup", up);
+    el.addEventListener("pointercancel", up); el.addEventListener("pointerleave", up);
+    el.addEventListener("contextmenu", e => e.preventDefault());
+  }
+  hold($("left"), 0); hold($("right"), 1); hold($("push"), 2);
+
+  const knob = $("knob");
+  function turn(d) { if (!d) return; send({ k: "turn", d }); knobAngle += d * 12; knob.style.setProperty("--a", knobAngle + "deg"); }
+  function repeat(el, d) {
+    let t = null;
+    const stop = () => { clearInterval(t); t = null; el.classList.remove("on"); };
+    el.addEventListener("pointerdown", e => { e.preventDefault(); el.classList.add("on"); turn(d); clearInterval(t);
+      t = setInterval(() => turn(d), 90); });
+    ["pointerup", "pointerleave", "pointercancel"].forEach(ev => el.addEventListener(ev, stop));
+  }
+  repeat($("dn"), -1); repeat($("up"), 1);
+  // the knob: drag around it (angle) or up/down; one detent per 15 degrees
+  let drag = null;
+  knob.addEventListener("pointerdown", e => { knob.setPointerCapture(e.pointerId); drag = { a: ang(e), y: e.clientY, acc: 0 }; });
+  knob.addEventListener("pointermove", e => {
+    if (!drag) return;
+    let da = ang(e) - drag.a; if (da > 180) da -= 360; if (da < -180) da += 360;
+    drag.a = ang(e);
+    const dy = (drag.y - e.clientY) * 1.2; drag.y = e.clientY;
+    drag.acc += Math.abs(da) > Math.abs(dy) ? da : dy;
+    while (drag.acc >= 15) { turn(1); drag.acc -= 15; }
+    while (drag.acc <= -15) { turn(-1); drag.acc += 15; }
+  });
+  ["pointerup", "pointercancel"].forEach(ev => knob.addEventListener(ev, () => { drag = null; }));
+  function ang(e) { const r = knob.getBoundingClientRect(); return Math.atan2(e.clientY - r.top - r.height / 2, e.clientX - r.left - r.width / 2) * 180 / Math.PI; }
+  knob.addEventListener("wheel", e => { e.preventDefault(); turn(e.deltaY < 0 ? 1 : -1); }, { passive: false });
+
+  const keys = { ArrowLeft: 0, ArrowRight: 1, Enter: 2, " ": 2 }, held = {};
+  addEventListener("keydown", e => {
+    if (e.key === "ArrowUp") { turn(1); e.preventDefault(); }
+    else if (e.key === "ArrowDown") { turn(-1); e.preventDefault(); }
+    else if (e.key in keys && !held[e.key]) { held[e.key] = 1; send({ k: "key", key: keys[e.key], down: true }); e.preventDefault(); }
+  });
+  addEventListener("keyup", e => { if (held[e.key]) { held[e.key] = 0; send({ k: "key", key: keys[e.key], down: false }); } });
+})();
+</script></body></html>

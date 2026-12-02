@@ -6,8 +6,10 @@
 SDK ?= $(abspath ../../sdk/bp1048_sdk/MVsB1_Base_SDK)
 CC := nds32le-elf-gcc
 OUT := ../build/device
+# -fno-peephole2 (in CFLAGS): GCC 4.9's nds32 port merges two single-float copies into fcpysd, a double-register
+# instruction, even for a single-precision FPU; the guard below would catch it, this keeps it from being made.
 ARCH := -mcmodel=medium -mcpu=d1088-spu -mext-dsp -mext-zol   # the v3f toolchain: ABI2 FP+, as the SDK libraries
-CFLAGS := -O2 -g3 -Wall $(ARCH) -fmessage-length=0 -fsingle-precision-constant -ffunction-sections -fdata-sections \
+CFLAGS := -O2 -g3 -Wall $(ARCH) -fmessage-length=0 -fsingle-precision-constant -fno-peephole2 -ffunction-sections -fdata-sections \
           -I$(SDK)/driver/driver/inc -I$(SDK)/driver/driver_api/inc -I$(SDK)/middleware/mv_utils/inc \
           -I. -I$(SDK)/startup -I../core -I../build -DHOST=1 -DFUNC_OS_EN=0 \
           $(if $(PL_NPAD),-DPL_NPAD=$(PL_NPAD)) $(if $(PL_TAPE_MAX),-DPL_TAPE_MAX=$(PL_TAPE_MAX)) -DUSER_DEFINE_MCLK_112896M_DIV_VALUE=11289600 -DUSER_DEFINE_MCLK_12288M_DIV_VALUE=12288000 $(DIAG)

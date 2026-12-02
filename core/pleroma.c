@@ -8,4 +8,5 @@
 #include "engine.c"
 AINL int32_t absi(int32_t x) { return x < 0 ? -x : x; }
 #include "gfx.c"
+#include "scene.c"
 #include "app.c"

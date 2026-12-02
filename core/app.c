@@ -23,7 +23,6 @@
 
 enum { SC_ASLEEP, SC_WAKE, SC_MAIN, SC_CONFIRM, SC_OFF };
 
-#define NPART 18
 static struct {
     int screen;
     int page;                    /* M_* */
@@ -37,8 +36,6 @@ static struct {
     pl_rng_t r;
     uint32_t sparks_seen, last_draw, last_turn;
     char tape_text[16];
-    float drift;
-    struct { float x, y, life; } part[NPART];
 } app;
 
 static void app_overlay(const char *text, uint32_t now)
@@ -241,53 +238,18 @@ static uint16_t dim(uint16_t c, float f)             /* an RGB565 colour scaled 
     return (uint16_t)(((r * k >> 8) << 11) | ((g * k >> 8) << 5) | (b * k >> 8));
 }
 
-/* the world as a landscape: three drifting ridges (drone, cloud, weather) and sparks rising as stars */
+/* the world's scene (scene.c), under its name, what it is doing, and the page */
 static void draw_main(uint32_t now)
 {
     const pl_world_t *w = &PL_WORLDS[pl_world()];
     uint16_t acc = w->colour;
     const char *name = w->name;
-    int32_t x, i, sc;
-    float t, dt = (float)(now - app.last_draw) * 0.001f;
+    int32_t sc;
+    float dt = (float)(now - app.last_draw) * 0.001f;
     if (dt > 0.2f || dt < 0.0f)
         dt = 0.04f;
     app.last_draw = now;
-    app.drift += dt * (0.04f + 0.08f * pl_macro(M_MOTION));
-    t = app.drift;
-    gfx_clear(C_BLACK);
-
-    /* stars: one per sparkle, rising by pitch, fading over two seconds */
-    while (app.sparks_seen != pl_meter.spark_count) {
-        app.sparks_seen++;
-        for (i = 0; i < NPART; i++)
-            if (app.part[i].life <= 0.0f) {
-                app.part[i].x = 8.0f + 144.0f * pl_runi(&app.r);
-                app.part[i].y = 86.0f - 50.0f * pl_meter.spark_pitch;
-                app.part[i].life = 1.0f;
-                break;
-            }
-    }
-    for (i = 0; i < NPART; i++)
-        if (app.part[i].life > 0.0f) {
-            int32_t s = app.part[i].life > 0.6f ? 3 : 2;
-            gfx_rect((int32_t)app.part[i].x, (int32_t)app.part[i].y, s, s, dim(C_WHITE, app.part[i].life));
-            app.part[i].y -= dt * 4.0f;
-            app.part[i].life -= dt * 0.5f;
-        }
-
-    /* ridges, back to front: cloud (high, faint), drone (middle), weather (low, grainy) */
-    for (x = 0; x < SCR_W; x += 2) {
-        float u = (float)x * (1.0f / SCR_W);
-        float a = pl_clamp(pl_meter.pad * 1.4f, 0.05f, 1.0f), b = pl_clamp(pl_meter.drone * 1.4f, 0.05f, 1.0f);
-        float c = pl_clamp(pl_meter.tex * 2.0f, 0.03f, 1.0f);
-        int32_t y1 = 66 - (int32_t)(20.0f * a * (0.6f * pl_sin1(u * 1.3f + t) + 0.4f * pl_sin1(u * 2.7f - t * 0.7f)));
-        int32_t y2 = 84 - (int32_t)(14.0f * b * (0.7f * pl_sin1(u * 0.9f - t * 0.5f) + 0.3f * pl_sin1(u * 3.1f + t)));
-        int32_t y3 = 94 - (int32_t)(5.0f * c * pl_sin1(u * 6.0f + t * 2.3f)) - (int32_t)(3.0f * c * pl_rbi(&app.r));
-        gfx_rect(x, y1, 2, 2, dim(acc, 0.35f + 0.5f * a));
-        gfx_rect(x, y2, 2, 98 - y2, dim(acc, 0.12f + 0.2f * b));
-        gfx_rect(x, y2, 2, 2, dim(acc, 0.5f + 0.5f * b));
-        gfx_rect(x, y3, 2, 1, dim(C_WHITE, 0.25f + 0.5f * c));
-    }
+    scene_draw(dt);
 
     /* the world's name, and what it is doing */
     sc = gfx_fit(name, SCR_W - 8, 3);

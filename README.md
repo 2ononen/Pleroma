@@ -13,13 +13,20 @@ Each world also has its own effects: chorus, ping-pong echoes, and a large rever
 
 The guitar still goes through the pedal's own effects. PLEROMA's sound is mixed in after them (see `docs/hardware/BOARD.md`), so you can play over a world.
 
+## Play it in the browser
+
+`docs/index.html` is PLEROMA running in a browser: the same C core, compiled to WebAssembly, with the screen, the knob and both buttons. Its audio is bit-identical to a native build of the same code. To serve it from the repo: on GitHub, open Settings → Pages, set the source to the `main` branch and the `/docs` folder, and save. The page then appears at `https://<you>.github.io/pleroma/`. It's one self-contained file, so you can also just open it from disk.
+
+To rebuild it after changing the core, run `python3 -I tools/make_web.py`. It needs clang with the wasm32 target and wasm-ld (`apt install clang lld`).
+
 ## Controls
 
 | | |
 |---|---|
-| **encoder turn** | the current page's value: VOLUME, DENSITY, TONE, SPACE, MOTION |
+| **encoder turn** | TAPE: the speed of the whole world, from −12 semitones (half speed) to +7. Pitch, echoes, reverb and time all move together, gliding like a tape machine. Slow turns step ¼ semitone, fast turns whole semitones, and it stops at normal speed on the way through. |
+| **encoder held + turn** | the current page's value: VOLUME, DENSITY, TONE, SPACE, MOTION |
 | **encoder press** | next page |
-| **encoder hold** (0.8 s) | POWER OFF? |
+| **encoder hold** (0.8 s, without turning) | POWER OFF? |
 | **left / right button** | previous / next world (it morphs there over ~5 s, and the drone glides to the new root) |
 | **left hold** | FREEZE: the reverb holds what it has, and the generators drop back to a whisper |
 | **right hold** | MUTATE: new weather, a new transposition (0, ±2, ±3 or ±5 semitones), a new chord |
@@ -88,33 +95,35 @@ The core is single-precision only. `-Wdouble-promotion` is an error for it, beca
 
 ### The device image
 
-The device image needs exactly what Molecular's does. Neither is in this tree:
+GitHub Actions builds it on every push (`.github/workflows/device.yml`). Download `pleroma.bin` from the run's **Artifacts**. The first run builds the compiler, which takes about 10 minutes; after that it's cached.
+
+To build it yourself, you need two things:
+- **The nds32 v3f toolchain** (GCC 4.9.4, ABI2 FP+, the same compiler the SDK was built with). `tools/build_toolchain.sh` builds it from Andes's public AndeSight v3.2.5 sources on github.com/andestech, with newlib in place of Andes's closed mculib.
 - **The MVsilicon BP10xx SDK**: `MVsB1_Base_SDK`, from <https://github.com/leadercxn/bp1048_sdk_v0.1.12>.
-- **The Andes `nds32le-elf-mculib-v3f` toolchain**: GCC 4.9.4, ABI2 FP+. It comes from Andes (AndeSight) and isn't published openly.
 
 ```bash
-docker build --platform linux/amd64 -t sonicake-nds -f tools/toolchain.Dockerfile tools
-tools/nds make -C device SDK=/path/to/MVsB1_Base_SDK      # -> build/device/pleroma.bin
-python3 -I device/verify.py build/device/pleroma.bin stock_b_section.bin
+sudo apt install libgmp-dev libmpfr-dev libmpc-dev texinfo flex bison
+tools/build_toolchain.sh ~/nds32
+PATH=~/nds32/bin:$PATH make -C device SDK=/path/to/MVsB1_Base_SDK      # -> build/device/pleroma.bin
 ```
 
-If the pedal's log (`./pmmidi send F07D4CF7 3`) shows a high `load %`, or any `short` or `late` audio exchanges, build with fewer chord voices:
+Molecular's Docker route (`tools/toolchain.Dockerfile`, Andes's binary toolchain) works too.
 
-```bash
-tools/nds make -C device SDK=... PL_NPAD=8
-```
+If the pedal's log (`./pmmidi send F07D4CF7 3`) shows a high `load %`, or any `short` or `late` audio exchanges, build with fewer chord voices (`make -C device ... PL_NPAD=8`), or a lower TAPE ceiling (`PL_TAPE_MAX=5`). At +7 the engine renders 1.5× as many blocks, about 114,000 instructions a block on the simulator in a heavy case, against about 76,600 at normal speed.
 
 ## Status
 
-**PLEROMA has not run on a pedal yet.** Here's what's known and what isn't.
+**PLEROMA has not run on a real pedal yet.** Here's what has been checked without one.
 
-**The device layer** (`device/`) is Molecular build 75's, unchanged apart from `main.c` (no patch storage) and the USB name. That layer runs on real pedals, and so do its bring-up, the ARM audio link, the keys, the screen and the update-mode gestures. PLEROMA's `device/main.c` passes a syntax check against the SDK's headers, but it hasn't been compiled by the Andes toolchain.
+**Same code everywhere:** the browser build is bit-identical to a native build of the same C code.
 
-**RAM:** the core's static data is 171 KB, framebuffer included. Molecular's is 200 KB, measured the same way on the host, and Molecular fits.
+**Simulated pedal CPU:** the engine was compiled with the device's exact flags and run on Andes's nds32 instruction simulator, which includes the FPU. Its output matches the PC build sample for sample at first. Later the two drift apart, because tiny rounding differences change when a random note lands (gcc and clang builds on a PC do the same). All 8 worlds come out within about 1 dB of the PC build, finite and bounded. There are no double-precision instructions in the engine.
 
-**CPU:** on the same host, a block takes 5.3 µs at full DENSITY, against Molecular's 3.8 µs average. Molecular runs comfortably on the pedal. PLEROMA's figure on the pedal has to be measured there; the log reports it.
+**CPU:** on that simulator, PLEROMA takes about 68,500 instructions per 32-frame block in a heavy case (ORBIT, DENSITY and SPACE at max). Molecular takes about 37,000 to 58,000 for typical molecules, and runs comfortably on real pedals. The budget is about 209,000 cycles per block (726 µs at 288 MHz). Drawing the screen adds about 3.5 M instructions a second.
 
-The audio is float rather than Molecular's fixed point. The BP10xx FPU is single precision, and the Makefile rejects any double instruction.
+**RAM:** data ends at `0x200348B0`, about 30 KB under the limit of `0x2003BF00`.
+
+**Device layer:** `device/` is Molecular build 75's, which runs on real pedals. The changes are `main.c` (no patch storage), the USB name, and `retarget_shim.c`, which lets the SDK's retarget.c build with newlib.
 
 ## Layout
 
@@ -122,6 +131,7 @@ The audio is float rather than Molecular's fixed point. The BP10xx FPU is single
 core/      the engine (engine.c), the worlds (worlds.c), controls and screens (app.c), drawing (gfx.c, Molecular's)
 device/    the board: Molecular's HAL, ARM link, USB-MIDI, startup, linker script; main.c adapted
 tests/     host tests and renders
+web/       the WebAssembly glue (web.c) and the player page's template; docs/index.html is the built page
 tools/     install.html (Web MIDI installer), make_update.py, htfw.py, sonicake_proto.py, pmmidi, nds (Docker)
 docs/hardware/   Molecular's findings on the board, boot chain and update protocol
 ```

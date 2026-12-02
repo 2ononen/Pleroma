@@ -1,1 +1,13 @@
 
+name: host tests
+on: [push, pull_request]
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh build.sh render
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pleroma-audio-and-screens
+          path: build/
